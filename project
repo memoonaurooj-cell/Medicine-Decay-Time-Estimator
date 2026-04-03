@@ -1,0 +1,152 @@
+clc; clear; close all;
+
+%% ── INPUT PARAMETERS ──────────────────────────────────
+C0   = 500;    % Initial concentration (mg)
+k    = 0.3;    % Decay rate constant (per hour)
+Cmin = 50;     % Minimum effective concentration (mg)
+t0   = 1;      % Initial guess for Newton-Raphson (hours)
+t0_s = 1;      % First guess for Secant Method
+t1_s = 10;     % Second guess for Secant Method
+tol  = 1e-6;   % Tolerance
+maxIter = 100; % Maximum iterations
+
+%% ── EXACT SOLUTION (for comparison) ───────────────────
+t_exact = log(C0 / Cmin) / k;
+fprintf('=========================================\n');
+fprintf('   MEDICINE DECAY TIME ESTIMATOR\n');
+fprintf('=========================================\n');
+fprintf('Initial Concentration : %.2f mg\n', C0);
+fprintf('Decay Rate            : %.4f /hr\n', k);
+fprintf('Minimum Effective     : %.2f mg\n', Cmin);
+fprintf('Exact Solution        : %.6f hours\n', t_exact);
+fprintf('=========================================\n\n');
+
+%% ── DECAY FUNCTION ─────────────────────────────────────
+f      = @(t) C0 * exp(-k*t) - Cmin;
+fPrime = @(t) -k * C0 * exp(-k*t);
+
+%% ── NEWTON-RAPHSON METHOD ──────────────────────────────
+fprintf('--- Newton-Raphson Method ---\n');
+fprintf('%-6s %-14s %-14s %-14s\n', 'Iter', 't (hours)', 'f(t)', 'Error');
+fprintf('%s\n', repmat('-', 1, 52));
+
+t_nr = t0;
+nr_iters = [];
+nr_errors = [];
+
+for i = 1:maxIter
+    ft  = f(t_nr);
+    fpt = fPrime(t_nr);
+
+    if abs(fpt) < 1e-12
+        fprintf('Derivative too small. Stopping.\n');
+        break;
+    end
+
+    t_new = t_nr - ft / fpt;
+    err   = abs(t_new - t_nr);
+
+    fprintf('%-6d %-14.6f %-14.8f %-14.2e\n', i, t_new, ft, err);
+    nr_iters(end+1)  = i;
+    nr_errors(end+1) = err;
+
+    t_nr = t_new;
+    if err < tol
+        fprintf('\nNewton-Raphson converged in %d iterations.\n', i);
+        break;
+    end
+end
+
+%% ── SECANT METHOD ──────────────────────────────────────
+fprintf('\n--- Secant Method ---\n');
+fprintf('%-6s %-14s %-14s %-14s\n', 'Iter', 't (hours)', 'f(t)', 'Error');
+fprintf('%s\n', repmat('-', 1, 52));
+
+ta = t0_s;
+tb = t1_s;
+sec_iters  = [];
+sec_errors = [];
+t_sec = tb;
+
+for i = 1:maxIter
+    fa = f(ta);
+    fb = f(tb);
+
+    if abs(fb - fa) < 1e-12
+        fprintf('Division too small. Stopping.\n');
+        break;
+    end
+
+    t_new = tb - fb * (tb - ta) / (fb - fa);
+    err   = abs(t_new - tb);
+
+    fprintf('%-6d %-14.6f %-14.8f %-14.2e\n', i, t_new, fb, err);
+    sec_iters(end+1)  = i;
+    sec_errors(end+1) = err;
+
+    ta = tb;
+    tb = t_new;
+    t_sec = t_new;
+
+    if err < tol
+        fprintf('\nSecant Method converged in %d iterations.\n', i);
+        break;
+    end
+end
+
+%% ── RESULTS SUMMARY ────────────────────────────────────
+fprintf('\n=========================================\n');
+fprintf('           RESULTS SUMMARY\n');
+fprintf('=========================================\n');
+fprintf('Exact Solution        : %.6f hours\n', t_exact);
+fprintf('Newton-Raphson Result : %.6f hours\n', t_nr);
+fprintf('Secant Method Result  : %.6f hours\n', t_sec);
+fprintf('NR Error vs Exact     : %.2e\n', abs(t_nr - t_exact));
+fprintf('Secant Error vs Exact : %.2e\n', abs(t_sec - t_exact));
+fprintf('=========================================\n');
+
+%% ── PLOTS ──────────────────────────────────────────────
+t_range = linspace(0, t_exact * 1.5, 500);
+C_range = C0 * exp(-k * t_range);
+
+figure('Name', 'Medicine Decay Analysis', 'NumberTitle', 'off', ...
+       'Position', [100, 100, 1100, 750]);
+
+%% Plot 1: Concentration vs Time
+subplot(2, 2, 1);
+plot(t_range, C_range, 'b-', 'LineWidth', 2); hold on;
+yline(Cmin, 'r--', 'LineWidth', 1.5, 'Label', 'Min Effective Level');
+xline(t_exact, 'g--', 'LineWidth', 1.5, 'Label', 'Decay Time');
+scatter(t_exact, Cmin, 80, 'filled', 'r', 'DisplayName', 'Threshold Point');
+xlabel('Time (hours)'); ylabel('Concentration (mg)');
+title('Medicine Concentration Over Time');
+legend('C(t) = C0·e^{-kt}', 'Min Level', 'Decay Time', 'Location', 'northeast');
+grid on;
+
+%% Plot 2: f(t) Root Finding
+subplot(2, 2, 2);
+ft_vals = f(t_range);
+plot(t_range, ft_vals, 'b-', 'LineWidth', 2); hold on;
+yline(0, 'k-', 'LineWidth', 1);
+xline(t_exact, 'g--', 'LineWidth', 1.5);
+scatter(t_exact, 0, 80, 'filled', 'r', 'DisplayName', 'Root');
+xlabel('Time (hours)'); ylabel('f(t)');
+title('Root Finding: f(t) = C0·e^{-kt} - Cmin');
+legend('f(t)', 'y = 0', 'Exact Root', 'Location', 'northeast');
+grid on;
+
+%% Plot 3: Convergence - Newton-Raphson
+subplot(2, 2, 3);
+semilogy(nr_iters, nr_errors, 'bo-', 'LineWidth', 2, 'MarkerSize', 6);
+xlabel('Iteration'); ylabel('Error (log scale)');
+title('Newton-Raphson Convergence');
+grid on;
+
+%% Plot 4: Convergence - Secant Method
+subplot(2, 2, 4);
+semilogy(sec_iters, sec_errors, 'rs-', 'LineWidth', 2, 'MarkerSize', 6);
+xlabel('Iteration'); ylabel('Error (log scale)');
+title('Secant Method Convergence');
+grid on;
+
+sgtitle('Medicine Decay Time Estimator — Numerical Methods', 'FontSize', 14, 'FontWeight', 'bold');
